@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ISRBike Ride PlannerGPX | תכנון מסלולים חכם</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- חלון פתיחה: התחברות או הרשמה (ללא מצב אורח) -->
+<div id="authModal" class="modal-overlay">
+    <div class="modal-box">
+        <div style="text-align:center; margin-bottom:1rem;">
+            <h2 style="margin-bottom:4px;">ISRBike Ride PlannerGPX 🚴‍♂️</h2>
+            <small style="color:var(--muted);">התחבר לחשבון קיים או צור חשבון חדש עם התאמה אישית (מאובטח ע"י Firebase)</small>
+        </div>
+
+        <div class="modal-tabs">
+            <button class="modal-tab active" onclick="switchAuthTab('login', this)">התחברות</button>
+            <button class="modal-tab" onclick="switchAuthTab('register', this)">יצירת חשבון + שאלון התאמה</button>
+        </div>
+
+        <!-- טאב התחברות -->
+        <div id="tab-login">
+            <div class="form-group">
+                <label>אימייל</label>
+                <input type="email" id="loginEmail" placeholder="name@example.com">
+            </div>
+            <div class="form-group">
+                <label>סיסמה</label>
+                <input type="password" id="loginPass" placeholder="הזן סיסמה">
+                <span class="error-msg" id="loginErr"></span>
+            </div>
+            <button class="btn btn-full" id="loginBtn" onclick="handleLogin()">התחבר למערכת</button>
+        </div>
+
+        <!-- טאב הרשמה ושאלון התאמה -->
+        <div id="tab-register" class="hidden">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>שם פרטי (כך נברך אותך)</label>
+                    <input type="text" id="regName" placeholder="לדוגמה: נוף">
+                </div>
+                <div class="form-group">
+                    <label>אימייל</label>
+                    <input type="email" id="regEmail" placeholder="name@example.com">
+                </div>
+                <div class="form-group">
+                    <label>סיסמה (לפחות 6 תווים)</label>
+                    <input type="password" id="regPass" placeholder="לפחות 6 תווים">
+                </div>
+                <div class="form-group">
+                    <label>גיל</label>
+                    <input type="number" id="regAge" min="8" max="99" value="20">
+                </div>
+                <div class="form-group">
+                    <label>משקל (ק"ג) - לחישוב קלוריות</label>
+                    <input type="number" id="regWeight" min="25" max="200" value="68">
+                </div>
+                <div class="form-group">
+                    <label>כמה פעמים אתה רוכב בשבוע?</label>
+                    <select id="regFreq">
+                        <option value="low">פעם בשבוע או פחות (מתחיל)</option>
+                        <option value="mid" selected>2-3 פעמים בשבוע (בינוני)</option>
+                        <option value="high">4+ פעמים בשבוע (מתקדם)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>סוג האופניים שלך</label>
+                    <select id="regBike">
+                        <option value="offroad">אופני הרים / שטח</option>
+                        <option value="paved">אופני עיר / סלול</option>
+                        <option value="gravel">גראבל / משולב</option>
+                        <option value="family">משפחתי / רגוע</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>העדפת עליות ואתגר</label>
+                    <select id="regClimb">
+                        <option value="קל">מישורי ורגוע</option>
+                        <option value="בינוני" selected>שילוב עליות מתונות</option>
+                        <option value="מאתגר">טיפוסים ואתגר טכני</option>
+                    </select>
+                </div>
+            </div>
+            <span class="error-msg" id="regErr"></span>
+            <button class="btn btn-full" id="regBtn" style="margin-top:8px;" onclick="handleRegister()">צור חשבון והתאם לי מסלולים</button>
+        </div>
+    </div>
+</div>
+
+<!-- Header -->
+<header>
+    <div>
+        <h1 id="welcomeHeader">ISRBike Ride PlannerGPX 🚴‍♂️</h1>
+        <small id="subHeader">מתאים מסלולי רכיבה בישראל במיוחד עבורך</small>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="badge" id="roleBadge">משתמש</span>
+        <button class="btn btn-pro" id="upgradeBtn" style="padding:6px 12px; font-size:0.85rem;" onclick="openProModal()">⭐ שדרג למנוי Pro</button>
+        <button class="btn btn-outline" style="color:white; border-color:white; padding:6px 12px; font-size:0.85rem;" onclick="handleLogout()">התנתק</button>
+    </div>
+</header>
+
+<div class="container">
+    <div id="personalizedBanner" class="card" style="background:linear-gradient(135deg, #e8f5e9, #e1f5fe); border:1px solid #a5d6a7;">
+        <h3 style="margin-bottom:6px;" id="persTitle">הומלץ במיוחד בשבילך</h3>
+        <div id="persContent" style="font-size:0.95rem;"></div>
+    </div>
+
+    <div class="main-grid">
+        <aside>
+            <div class="card">
+                <h3>סינון מסלולים ידני</h3>
+                <div class="form-group">
+                    <label>אזור בארץ</label>
+                    <select id="filterRegion">
+                        <option value="all">כל הארץ</option>
+                        <option value="north">צפון</option>
+                        <option value="center">מרכז</option>
+                        <option value="shfela">שפלה והרי ירושלים</option>
+                        <option value="south">דרום ומדבר</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>סוג רכיבה</label>
+                    <select id="filterType">
+                        <option value="all">הכל</option>
+                        <option value="offroad">שבילי שטח וסינגלים</option>
+                        <option value="paved">שבילים סלולים</option>
+                        <option value="gravel">גראבל / משולב</option>
+                        <option value="family">משפחות</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>רמת קושי</label>
+                    <select id="filterDiff">
+                        <option value="all">כל הרמות</option>
+                        <option value="קל">קל</option>
+                        <option value="בינוני">בינוני</option>
+                        <option value="מאתגר">מאתגר</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>מרחק מקסימלי: <span id="distVal">30</span> ק"מ</label>
+                    <input type="range" id="filterDist" min="5" max="40" value="30" oninput="document.getElementById('distVal').textContent = this.value">
+                </div>
+                <div class="form-group">
+                    <label>שעת יציאה מתוכננת</label>
+                    <input type="time" id="startTime" value="15:30" onchange="if(window.selectedRouteId) window.selectRoute(window.selectedRouteId)">
+                </div>
+                <button class="btn btn-full" onclick="applyFilters()">עדכן מסלולים ומפה</button>
+            </div>
+
+            <div class="card">
+                <h3>המועדפים שלי (<span id="favCount">0</span>)</h3>
+                <div id="favContainer" style="font-size:0.9rem; color:var(--muted);"></div>
+            </div>
+
+            <!-- פאנל מנהל תוכן (גלוי רק עבור noff.orb@gmail.com לאחר אימות ב-Firebase) -->
+            <div id="adminPanel" class="admin-panel hidden">
+                <h3 style="color:#6a1b9a;">👑 פאנל מנהל תוכן</h3>
+                <div class="form-group"><input type="text" id="admName" placeholder="שם מסלול חדש"></div>
+                <div class="form-group"><input type="number" id="admDist" placeholder="מרחק בק&quot;מ" step="0.5"></div>
+                <div class="form-group">
+                    <select id="admRegion">
+                        <option value="shfela">שפלה</option>
+                        <option value="center">מרכז</option>
+                        <option value="north">צפון</option>
+                        <option value="south">דרום</option>
+                    </select>
+                </div>
+                <button class="btn btn-full" style="background:#6a1b9a;" onclick="adminAddRoute()">הוסף מסלול למאגר</button>
+                <small id="admMsg" style="display:block; margin-top:6px; font-weight:bold;"></small>
+            </div>
+        </aside>
+
+        <main>
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+                    <h2 style="margin:0;">מפה אינטראקטיבית</h2>
+                    <span id="mapTitle" style="color:var(--secondary); font-weight:bold;"></span>
+                </div>
+                <div id="map"></div>
+            </div>
+
+            <div id="routeDetails" class="card hidden"></div>
+
+            <div class="card">
+                <h3>תוצאות מסלולים (<span id="resCount">0</span>)</h3>
+                <div id="routesList"></div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- Modal שדרוג ל-Pro -->
+<div id="proModal" class="modal-overlay hidden">
+    <div class="modal-box" style="max-width:440px; text-align:center;">
+        <h2 style="color:var(--pro-dark);">שדרג למנוי ISRBike Pro ⭐</h2>
+        <p style="color:var(--muted);">קבל את כל הכלים המתקדמים ב-19.90 ₪ לחודש:</p>
+        <ul style="text-align:right; font-size:0.95rem; margin-bottom:1.2rem;">
+            <li>הורדת קבצי <strong>GPX אמיתיים</strong> ללא הגבלה (ל-Samsung Health ועוד)</li>
+            <li>שמירת מסלולים למועדפים ללא הגבלה</li>
+            <li>חישוב קלוריות ואנרגיה <strong>מדויק לפי המשקל והגיל שלך</strong></li>
+            <li>המלצות <strong>עצירות מים ותזונה</strong> מותאמות אישית</li>
+            <li>צ'קליסט ציוד אינטראקטיבי לפני יציאה</li>
+            <li>ניתוח עומס חום והמלצה על שעת יציאה חכמה</li>
+        </ul>
+        <button class="btn btn-pro btn-full" onclick="activatePro()">הפעל מנוי Pro עכשיו (הדמיה)</button>
+        <button class="btn btn-outline btn-full" style="margin-top:8px;" onclick="document.getElementById('proModal').classList.add('hidden')">סגור</button>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
